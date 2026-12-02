@@ -1,4 +1,4 @@
-name: Publish to MCP Registry
+name: Publish to npm and MCP Registry
 
 on:
   workflow_dispatch: {}
@@ -6,7 +6,39 @@ on:
     tags: ["v*"]
 
 jobs:
+  npm:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # npm trusted publishing (OIDC) + provenance
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24 # ships npm >= 11.5.1, required for trusted publishing
+          registry-url: https://registry.npmjs.org
+
+      - name: Check tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+
+      - run: npm ci
+      - run: npm run build
+
+      # Auth is OIDC trusted publishing: no token. Requires this repo +
+      # publish-mcp.yml to be registered as a trusted publisher for the package
+      # on npmjs.com. If that is not possible, add an NPM_TOKEN repo secret and
+      # set NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }} on this step.
+      - name: Publish to npm
+        run: npm publish --provenance --access public
+
   publish:
+    needs: npm
     runs-on: ubuntu-latest
     permissions:
       id-token: write # Required for OIDC authentication
